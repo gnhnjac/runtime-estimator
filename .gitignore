@@ -1,0 +1,7 @@
+build/
+telemetry.json
+*.exe
+*.pdb
+*.obj
+*.lib
+*.dll
