@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profile-Guided Runtime CFG Tracker</title>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <!-- Vis.js Network CDN -->
+    <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.9/standalone/umd/vis-network.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #0b0e17;
+            --card-bg: rgba(25, 30, 49, 0.65);
+            --border-color: rgba(255, 255, 255, 0.08);
+            --text-primary: #f3f4f6;
+            --text-secondary: #9ca3af;
+            --accent-blue: #3b82f6;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-glow: rgba(59, 130, 246, 0.3);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Outfit', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px 40px;
+            background: rgba(11, 14, 23, 0.8);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--border-color);
+            z-index: 10;
+        }
+
+        h1 {
+            font-weight: 800;
+            font-size: 24px;
+            letter-spacing: -0.5px;
+            background: linear-gradient(135deg, #60a5fa, #3b82f6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .status-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.2);
+            color: var(--accent-green);
+            border-radius: 9999px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            background-color: var(--accent-green);
+            border-radius: 50%;
+            box-shadow: 0 0 8px var(--accent-green);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(0.9); opacity: 0.6; }
+            50% { transform: scale(1.2); opacity: 1; box-shadow: 0 0 12px var(--accent-green); }
+            100% { transform: scale(0.9); opacity: 0.6; }
+        }
+
+        .main-container {
+            display: flex;
+            flex: 1;
+            position: relative;
+            height: calc(100vh - 73px);
+        }
+
+        #network-container {
+            flex: 1;
+            height: 100%;
+            background: radial-gradient(circle at center, #141b2e 0%, #0b0e17 100%);
+        }
+
+        .sidebar {
+            width: 380px;
+            background: rgba(17, 24, 39, 0.75);
+            backdrop-filter: blur(20px);
+            border-left: 1px solid var(--border-color);
+            padding: 30px;
+            display: flex;
+            flex-direction: column;
+            gap: 25px;
+            overflow-y: auto;
+            z-index: 5;
+        }
+
+        .panel-title {
+            font-size: 18px;
+            font-weight: 600;
+            border-left: 3px solid var(--accent-blue);
+            padding-left: 10px;
+            margin-bottom: 10px;
+        }
+
+        .stat-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        .stat-label {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-secondary);
+            font-weight: 600;
+        }
+
+        .stat-value {
+            font-size: 32px;
+            font-weight: 800;
+            font-family: 'Outfit', sans-serif;
+            color: var(--text-primary);
+        }
+
+        .stat-value.mono {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 26px;
+        }
+
+        .stat-value.green {
+            color: var(--accent-green);
+        }
+
+        .legend {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 14px;
+        }
+
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+        }
+
+        .color-loop { background-color: #3b82f6; box-shadow: 0 0 10px rgba(59, 130, 246, 0.4); }
+        .color-exit { background-color: #ef4444; box-shadow: 0 0 10px rgba(239, 68, 68, 0.4); }
+        .color-normal { background-color: rgba(30, 41, 59, 0.75); border: 1px solid rgba(148, 163, 184, 0.25); }
+        .color-function { background-color: rgba(13, 148, 136, 0.75); border: 1px solid #0d9488; box-shadow: 0 0 10px rgba(13, 148, 136, 0.4); }
+
+        .legend-edge {
+            height: 3px;
+            width: 20px;
+            background-color: var(--text-secondary);
+            position: relative;
+        }
+        .legend-edge::after {
+            content: '';
+            position: absolute;
+            right: 0;
+            top: -2px;
+            border-left: 4px solid var(--text-secondary);
+            border-top: 3px solid transparent;
+            border-bottom: 3px solid transparent;
+        }
+
+        .tooltip-desc {
+            font-size: 12px;
+            color: var(--text-secondary);
+            line-height: 1.4;
+        }
+
+        /* Custom UI controls styling */
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .control-group label {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: var(--text-secondary);
+            font-weight: 700;
+        }
+
+        .custom-select {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-family: 'Outfit', sans-serif;
+            font-size: 14px;
+            outline: none;
+            cursor: pointer;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .custom-select:focus {
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+        }
+
+        /* Switch styles */
+        .switch-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .switch-label {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .switch-wrapper {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+        }
+
+        .switch-wrapper input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(255, 255, 255, 0.08);
+            transition: .3s;
+            border-radius: 24px;
+            border: 1px solid var(--border-color);
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 16px;
+            width: 16px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .3s;
+            border-radius: 50%;
+        }
+
+        .switch-wrapper input:checked + .slider {
+            background-color: var(--accent-blue);
+        }
+
+        .switch-wrapper input:checked + .slider:before {
+            transform: translateX(20px);
+        }
+
+        /* Button styles */
+        .btn-row {
+            display: flex;
+            gap: 12px;
+        }
+
+        .custom-btn {
+            flex: 1;
+            background: linear-gradient(135deg, #3b82f6, #2563eb);
+            border: none;
+            color: white;
+            padding: 10px 16px;
+            border-radius: 10px;
+            font-family: 'Outfit', sans-serif;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.1s, opacity 0.2s, filter 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+        }
+
+        .custom-btn:hover {
+            filter: brightness(1.15);
+        }
+
+        .custom-btn:active {
+            transform: scale(0.97);
+        }
+
+        .custom-btn.btn-secondary {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            box-shadow: none;
+        }
+
+        .custom-btn.btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Profile-Guided Runtime CFG Tracker</h1>
+        <div class="status-badge" id="status-container">
+            <div class="status-dot"></div>
+            <span id="status-text">Live Monitoring</span>
+        </div>
+    </header>
+
+    <div class="main-container">
+        <!-- Live Vis.js Canvas -->
+        <div id="network-container"></div>
+
+        <!-- Right Side Stats Panel -->
+        <div class="sidebar">
+            <div>
+                <div class="panel-title">System Metrics</div>
+                <div style="display: flex; flex-direction: column; gap: 15px;">
+                    <div class="stat-card">
+                        <span class="stat-label">Estimated Remaining Time (ETA)</span>
+                        <span class="stat-value green" id="eta-val">0 us</span>
+                        <span class="stat-value mono" id="eta-cycles" style="font-size: 14px; color: var(--text-secondary);">0 cycles</span>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <div class="panel-title">Visualization Controls</div>
+                <div class="stat-card" style="gap: 15px; display: flex; flex-direction: column;">
+                    <div class="control-group">
+                        <label for="layout-select">Layout Mode</label>
+                        <select id="layout-select" class="custom-select">
+                            <option value="hierarchical">Hierarchical Flow</option>
+                            <option value="organic" selected>Organic (Physics)</option>
+                        </select>
+                    </div>
+                    
+                    <div class="switch-container">
+                        <span class="switch-label">Run Physics Engine</span>
+                        <label class="switch-wrapper">
+                            <input type="checkbox" id="physics-toggle" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="btn-row">
+                        <button id="stabilize-btn" class="custom-btn">
+                            Stabilize
+                        </button>
+                        <button id="pause-btn" class="custom-btn btn-secondary">
+                            Pause Polling
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <div class="panel-title">Graph Legend</div>
+                <div class="legend">
+                    <div class="legend-item">
+                        <div class="legend-color color-function"></div>
+                        <span>Collapsed Function (Teal, Double-click to expand)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color color-loop"></div>
+                        <span>Loop Header (Static entry block for loops)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color color-exit"></div>
+                        <span>Exit Node (Program Termination Block)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color color-normal"></div>
+                        <span>Standard Instrumented Block</span>
+                    </div>
+                    <div class="legend-item">
+                        <div style="border: 1.5px dashed rgba(139, 92, 246, 0.8); border-radius: 50%; width: 16px; height: 16px; box-shadow: 0 0 5px rgba(139, 92, 246, 0.4); background-color: transparent;"></div>
+                        <span>Self-Loop / Back-edge (Purple, Dashed)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-edge"></div>
+                        <span>Transition (Opacity matches probability)</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="stat-card">
+                <span class="stat-label">Telemetry Status</span>
+                <span class="tooltip-desc">
+                    Weights (cycles) represent the rolling average execution time of each block. Path ETA is computed dynamically using a greedy path search following the highest-frequency branch transitions.
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        // Vis.js DataSets for dynamic updates
+        const nodes = new vis.DataSet([]);
+        const edges = new vis.DataSet([]);
+
+        const container = document.getElementById('network-container');
+        const data = { nodes: nodes, edges: edges };
+
+        // Common layout-independent node styling
+        const commonNodeOptions = {
+            shape: 'ellipse',
+            margin: 15,
+            font: {
+                multi: 'html',
+                color: '#cbd5e1',
+                face: 'Outfit',
+                size: 13,
+                bold: {
+                    color: '#ffffff',
+                    face: 'Outfit',
+                    size: 15,
+                    mod: 'bold'
+                },
+                mono: {
+                    color: '#94a3b8',
+                    face: 'JetBrains Mono',
+                    size: 11,
+                    vadjust: 1
+                }
+            },
+            borderWidth: 1.5,
+            shapeProperties: {
+                borderRadius: 10
+            },
+            shadow: {
+                enabled: true,
+                color: 'rgba(0,0,0,0.35)',
+                size: 8,
+                x: 0,
+                y: 4
+            }
+        };
+
+        // Hierarchical Preset
+        const hierarchicalOptions = {
+            nodes: commonNodeOptions,
+            edges: {
+                arrows: {
+                    to: { enabled: true, scaleFactor: 0.8 }
+                },
+                smooth: {
+                    enabled: true,
+                    type: 'cubicBezier',
+                    forceDirection: 'vertical',
+                    roundness: 0.5
+                },
+                font: {
+                    color: '#94a3b8',
+                    face: 'JetBrains Mono',
+                    size: 10,
+                    strokeWidth: 0,
+                    align: 'middle'
+                },
+                selfReference: {
+                    size: 45,
+                    angle: -Math.PI / 4,
+                    renderBehindNode: true
+                }
+            },
+            layout: {
+                hierarchical: {
+                    enabled: true,
+                    direction: 'UD',
+                    sortMethod: 'directed',
+                    nodeSpacing: 220,
+                    treeSpacing: 250,
+                    blockShifting: true,
+                    edgeMinimization: true,
+                    parentCentralization: true
+                }
+            },
+            physics: {
+                enabled: true,
+                hierarchicalRepulsion: {
+                    nodeSpacing: 220,
+                    centralGravity: 0.0,
+                    springLength: 180,
+                    springConstant: 0.05,
+                    damping: 0.09,
+                    avoidOverlap: 1.0
+                },
+                stabilization: {
+                    enabled: true,
+                    iterations: 150,
+                    updateInterval: 25
+                }
+            },
+            interaction: {
+                hover: true,
+                tooltipDelay: 100
+            }
+        };
+
+        // Organic Preset
+        const organicOptions = {
+            nodes: commonNodeOptions,
+            edges: {
+                arrows: {
+                    to: { enabled: true, scaleFactor: 0.8 }
+                },
+                smooth: {
+                    enabled: true,
+                    type: 'cubicBezier',
+                    forceDirection: 'none',
+                    roundness: 0.4
+                },
+                font: {
+                    color: '#94a3b8',
+                    face: 'JetBrains Mono',
+                    size: 10,
+                    strokeWidth: 0,
+                    align: 'middle'
+                },
+                selfReference: {
+                    size: 45,
+                    angle: -Math.PI / 4,
+                    renderBehindNode: true
+                }
+            },
+            layout: {
+                hierarchical: {
+                    enabled: false
+                }
+            },
+            physics: {
+                enabled: true,
+                barnesHut: {
+                    gravitationalConstant: -4000,
+                    centralGravity: 0.15,
+                    springLength: 200,
+                    springConstant: 0.05,
+                    damping: 0.09,
+                    avoidOverlap: 1.0
+                },
+                stabilization: {
+                    enabled: true,
+                    iterations: 150,
+                    updateInterval: 25
+                }
+            },
+            interaction: {
+                hover: true,
+                tooltipDelay: 100
+            }
+        };
+
+        // Initialize Network with organic options as default
+        let currentOptions = organicOptions;
+        const network = new vis.Network(container, data, currentOptions);
+
+        network.on("doubleClick", function (params) {
+            if (params.nodes.length > 0) {
+                const clickedNodeId = params.nodes[0];
+                if (typeof clickedNodeId === 'string' && clickedNodeId.startsWith("func_")) {
+                    const funcName = clickedNodeId.substring(5);
+                    collapsedFunctions[funcName] = false;
+                    console.log(`Expanding function: ${funcName}`);
+                    physicsDisabled = false;
+                    fetchTelemetry();
+                } else {
+                    const blockId = clickedNodeId;
+                    const block = lastTelemetryBlocks.find(b => b.id == blockId);
+                    if (block) {
+                        const funcName = getFunctionName(block.name);
+                        collapsedFunctions[funcName] = true;
+                        console.log(`Collapsing function: ${funcName}`);
+                        physicsDisabled = false;
+                        fetchTelemetry();
+                    }
+                }
+            }
+        });
+
+        let physicsDisabled = false;
+
+        let isProgramTerminated = false;
+        let isPollingPaused = false;
+        let physicsTimeoutId = null;
+
+        function startPhysicsStabilizationTimeout() {
+            if (physicsTimeoutId) clearTimeout(physicsTimeoutId);
+            
+            document.getElementById('physics-toggle').checked = true;
+            network.setOptions({ physics: { enabled: true } });
+            
+            physicsTimeoutId = setTimeout(() => {
+                document.getElementById('physics-toggle').checked = false;
+                network.setOptions({ physics: { enabled: false } });
+                physicsTimeoutId = null;
+                console.log("Graph layout stabilized. Physics engine paused.");
+            }, 2500);
+        }
+
+        let lastBlocksSignature = "";
+        let lastTotalVisits = 0;
+        const collapsedFunctions = {};
+        let lastTelemetryBlocks = [];
+
+        function getFunctionName(blockName) {
+            const idx = blockName.indexOf(' (');
+            if (idx !== -1) {
+                return blockName.substring(0, idx);
+            }
+            return blockName;
+        }
+
+        function getVisualNodeId(blockId) {
+            const block = lastTelemetryBlocks.find(b => b.id == blockId);
+            if (!block) return blockId;
+            const funcName = getFunctionName(block.name);
+            if (collapsedFunctions[funcName]) {
+                return "func_" + funcName;
+            }
+            return block.id;
+        }
+
+        async function fetchTelemetry() {
+            if (isPollingPaused) return;
+            try {
+                const response = await fetch('/telemetry.json?' + new Date().getTime());
+                if (!response.ok) throw new Error("File not ready");
+                const telemetry = await response.json();
+
+                // Check for new run or program change
+                const currentSignature = telemetry.blocks ? telemetry.blocks.map(b => `${b.id}:${b.name}`).join('|') : "";
+                const currentTotalVisits = telemetry.blocks ? telemetry.blocks.reduce((sum, b) => sum + b.visits, 0) : 0;
+                
+                if (currentSignature !== lastBlocksSignature || currentTotalVisits < lastTotalVisits) {
+                    console.log("New run or program change detected. Resetting graph canvas.");
+                    nodes.clear();
+                    edges.clear();
+                    physicsDisabled = false;
+                    lastBlocksSignature = currentSignature;
+                }
+                lastTotalVisits = currentTotalVisits;
+
+                // Initialize layout fly-out by letting physics run for 2.5s, then locking it in place
+                if (telemetry.blocks && telemetry.blocks.length > 0 && !physicsDisabled) {
+                    physicsDisabled = true;
+                    startPhysicsStabilizationTimeout();
+                }
+
+                // 1. Update system stats on page
+                const etaCycles = telemetry.current_eta;
+                const etaUs = etaCycles / 2500.0; // Assume 2.5GHz CPU
+                document.getElementById('eta-val').innerText = etaUs.toFixed(2) + " us";
+                document.getElementById('eta-cycles').innerText = Math.round(etaCycles).toLocaleString() + " cycles";
+
+
+
+                // Save telemetry.blocks for doubleClick event lookup
+                lastTelemetryBlocks = telemetry.blocks || [];
+
+                // Initialize newly discovered functions to collapsed by default
+                lastTelemetryBlocks.forEach(b => {
+                    const funcName = getFunctionName(b.name);
+                    if (collapsedFunctions[funcName] === undefined) {
+                        collapsedFunctions[funcName] = true;
+                    }
+                });
+
+                // Group blocks by function to count visits and weights for collapsed view
+                const funcGroups = {};
+                lastTelemetryBlocks.forEach(b => {
+                    const funcName = getFunctionName(b.name);
+                    if (!funcGroups[funcName]) {
+                        funcGroups[funcName] = {
+                            visits: 0,
+                            weight: 0.0,
+                            isExit: false,
+                            isLoopHeader: false,
+                            blocks: []
+                        };
+                    }
+                    funcGroups[funcName].visits += b.visits;
+                    funcGroups[funcName].weight += b.weight;
+                    if (b.is_exit) funcGroups[funcName].isExit = true;
+                    if (b.is_loop_header) funcGroups[funcName].isLoopHeader = true;
+                    funcGroups[funcName].blocks.push(b);
+                });
+
+                // 2. Update/create nodes
+                const updatedNodes = [];
+
+                // Add nodes based on collapsed state of functions
+                Object.keys(funcGroups).forEach(funcName => {
+                    const group = funcGroups[funcName];
+                    if (collapsedFunctions[funcName]) {
+                        // Collapsed function node
+                        const labelStr = `<b>Function: ${funcName}</b>\n<code>Visits: ${group.visits.toLocaleString()}</code>\n<code>Avg Weight: ${Math.round(group.weight).toLocaleString()} c</code>\n<code>[Double Click to Expand]</code>`;
+                        
+                        let nodeColor = {
+                            background: 'rgba(13, 148, 136, 0.75)', // Elegant teal
+                            border: '#0d9488',
+                            highlight: { background: 'rgba(20, 184, 166, 0.85)', border: '#14b8a6' }
+                        };
+
+                        if (group.isExit) {
+                            nodeColor = {
+                                background: 'rgba(153, 27, 27, 0.75)', // Darker red/exit
+                                border: '#ef4444',
+                                highlight: { background: 'rgba(185, 28, 28, 0.85)', border: '#ef4444' }
+                            };
+                        }
+
+                        updatedNodes.push({
+                            id: "func_" + funcName,
+                            label: labelStr,
+                            title: `Function: ${funcName}\nTotal visits inside: ${group.visits}\nTotal weight: ${group.weight.toFixed(1)} cycles\nStatus: Collapsed`,
+                            color: nodeColor,
+                            shadow: {
+                                enabled: true,
+                                color: group.isExit ? 'rgba(239, 68, 68, 0.35)' : 'rgba(13, 148, 136, 0.35)',
+                                size: 10,
+                                x: 0,
+                                y: 4
+                            }
+                        });
+                    } else {
+                        // Expanded basic blocks
+                        group.blocks.forEach(b => {
+                            let labelStr = `<b>${b.name}</b>\n<code>Avg: ${Math.round(b.weight).toLocaleString()} c</code>\n<code>Visits: ${b.visits}</code>`;
+                            if (b.is_loop_header) {
+                                if (b.is_loop_active) {
+                                    labelStr += `\n<code>Iter: ${b.current_loop_iterations.toLocaleString()} (active)</code>`;
+                                } else if (b.loop_run_count > 0 || b.avg_loop_iterations > 0) {
+                                    const runSuffix = b.loop_run_count > 0 ? ` (${b.loop_run_count})` : " (init)";
+                                    labelStr += `\n<code>Avg Iters: ${b.avg_loop_iterations.toFixed(1)}${runSuffix}</code>`;
+                                }
+                            }
+                            
+                            let nodeColor = {
+                                background: 'rgba(30, 41, 59, 0.75)', // Glassy slate
+                                border: 'rgba(148, 163, 184, 0.25)',
+                                highlight: { background: 'rgba(51, 65, 85, 0.85)', border: 'rgba(148, 163, 184, 0.5)' }
+                            };
+                            
+                            let nodeShadow = {
+                                enabled: true,
+                                color: 'rgba(0, 0, 0, 0.35)',
+                                size: 8,
+                                x: 0,
+                                y: 4
+                            };
+                            
+                            // Specific block type colors
+                            if (b.is_exit) {
+                                nodeColor = {
+                                    background: 'rgba(127, 29, 29, 0.75)',
+                                    border: '#ef4444',
+                                    highlight: { background: 'rgba(127, 29, 29, 0.85)', border: '#ef4444' }
+                                };
+                                nodeShadow = {
+                                    enabled: true,
+                                    color: 'rgba(239, 68, 68, 0.45)',
+                                    size: 15,
+                                    x: 0,
+                                    y: 0
+                                };
+                            } else if (b.is_loop_header) {
+                                nodeColor = {
+                                    background: 'rgba(30, 58, 138, 0.75)',
+                                    border: '#3b82f6',
+                                    highlight: { background: 'rgba(30, 58, 138, 0.85)', border: '#3b82f6' }
+                                };
+                                nodeShadow = {
+                                    enabled: true,
+                                    color: 'rgba(59, 130, 246, 0.45)',
+                                    size: 15,
+                                    x: 0,
+                                    y: 0
+                                };
+                            }
+
+                            let tooltipStr = `Block ID: ${b.id}\nName: ${b.name}\nRolling Avg Weight: ${b.weight.toFixed(1)} cycles\nVisits: ${b.visits}\n[Double Click to Collapse Function]`;
+                            if (b.is_loop_header) {
+                                tooltipStr += `\nLoop Header: True\nActive Now: ${b.is_loop_active ? 'Yes' : 'No'}`;
+                                if (b.is_loop_active) {
+                                    tooltipStr += `\nCurrent Iteration: ${b.current_loop_iterations}`;
+                                }
+                                if (b.loop_run_count > 0 || b.avg_loop_iterations > 0) {
+                                    tooltipStr += `\nAvg Iterations/Run: ${b.avg_loop_iterations.toFixed(2)}\nLoop Runs: ${b.loop_run_count}`;
+                                } else {
+                                    tooltipStr += `\nAvg Iterations/Run: 0.00\nLoop Runs: 0`;
+                                }
+                            }
+
+                            updatedNodes.push({
+                                id: b.id,
+                                label: labelStr,
+                                title: tooltipStr,
+                                color: nodeColor,
+                                shadow: nodeShadow
+                            });
+                        });
+                    }
+                });
+
+                // Add or update nodes DataSet
+                updatedNodes.forEach(node => {
+                    if (nodes.get(node.id)) {
+                        nodes.update(node);
+                    } else {
+                        nodes.add(node);
+                    }
+                });
+
+                // Remove nodes that are no longer present
+                const currentIds = updatedNodes.map(n => n.id);
+                nodes.getIds().forEach(id => {
+                    if (!currentIds.includes(id)) nodes.remove(id);
+                });
+
+                // 3. Update/create edges
+                const updatedEdges = [];
+                
+                // Map of visualNodeId -> total outgoing count across all its constituent blocks
+                const totalOutgoingMap = {};
+                // Map of visualFrom_visualTo -> merged edge statistics
+                const mergedEdgesMap = {};
+
+                if (telemetry.edges) {
+                    telemetry.edges.forEach(e => {
+                        const visualFrom = getVisualNodeId(e.from);
+                        const visualTo = getVisualNodeId(e.to);
+
+                        totalOutgoingMap[visualFrom] = (totalOutgoingMap[visualFrom] || 0) + e.count;
+
+                        const edgeKey = `${visualFrom}_${visualTo}`;
+                        if (!mergedEdgesMap[edgeKey]) {
+                            mergedEdgesMap[edgeKey] = {
+                                from: visualFrom,
+                                to: visualTo,
+                                count: 0,
+                                isBackedge: false,
+                                isSelfLoop: visualFrom === visualTo,
+                                rawEdges: []
+                            };
+                        }
+                        mergedEdgesMap[edgeKey].count += e.count;
+                        if (e.is_backedge === 1 || e.is_backedge === true) {
+                            mergedEdgesMap[edgeKey].isBackedge = true;
+                        }
+                        mergedEdgesMap[edgeKey].rawEdges.push(e);
+                    });
+                }
+
+                const mergedEdgesList = Object.values(mergedEdgesMap);
+                mergedEdgesList.forEach(me => {
+                    const totalOut = totalOutgoingMap[me.from] || 0;
+                    me.prob = totalOut > 0 ? (me.count / totalOut) : 0;
+                });
+
+                // Group merged edges by node pair (unordered) to identify parallel/bidirectional edges
+                const pairGroups = {};
+                mergedEdgesList.forEach(me => {
+                    const pairKey = me.from < me.to ? `${me.from}_${me.to}` : `${me.to}_${me.from}`;
+                    if (!pairGroups[pairKey]) {
+                        pairGroups[pairKey] = [];
+                    }
+                    pairGroups[pairKey].push(me);
+                });
+
+                mergedEdgesList.forEach((me) => {
+                    const edgeId = `${me.from}_${me.to}`;
+                    const probabilityPercent = (me.prob * 100).toFixed(1);
+                    
+                    // Width proportional to probability
+                    const edgeWidth = 1 + me.prob * 6;
+                    
+                    // Opacity proportional to probability
+                    const opacity = 0.15 + me.prob * 0.85;
+                    
+                    // Color based on probability
+                    let colorStr;
+                    let isSelfLoop = me.isSelfLoop;
+                    let isBackedge = me.isBackedge && !isSelfLoop;
+                    
+                    if (isSelfLoop || isBackedge) {
+                        colorStr = `rgba(139, 92, 246, ${opacity})`; // Elegant purple for self loops and loop backedges
+                    } else if (me.prob > 0.7) {
+                        colorStr = `rgba(59, 130, 246, ${opacity})`; // Accent blue
+                    } else if (me.prob > 0.4) {
+                        colorStr = `rgba(148, 163, 184, ${opacity})`; // Neutral grey
+                    } else {
+                        colorStr = `rgba(71, 85, 105, ${opacity})`; // Dim slate
+                    }
+                    
+                    let edgeColor = { color: colorStr, highlight: (isSelfLoop || isBackedge) ? '#a78bfa' : '#60a5fa' };
+
+                    // Description tooltip
+                    let edgeTitle = "";
+                    if (isSelfLoop && me.from.startsWith("func_")) {
+                        const funcName = me.from.substring(5);
+                        edgeTitle = `Internal transitions inside function ${funcName}\nTotal Internal Transitions: ${me.count}\nProbability of staying in function: ${probabilityPercent}%`;
+                    } else {
+                        edgeTitle = `Transition: ${me.from} -> ${me.to}\nCount: ${me.count}\nProbability: ${probabilityPercent}%`;
+                        if (isBackedge) {
+                            edgeTitle += `\nType: Loop Back-edge`;
+                        } else if (isSelfLoop) {
+                            edgeTitle += `\nType: Self-Loop`;
+                        }
+                    }
+
+                    // Curvature configuration to separate parallel/bidirectional edges
+                    const pairKey = me.from < me.to ? `${me.from}_${me.to}` : `${me.to}_${me.from}`;
+                    const group = pairGroups[pairKey];
+                    const groupIndex = group.indexOf(me);
+                    const groupSize = group.length;
+                    let smoothConfig;
+                    
+                    if (isSelfLoop) {
+                        smoothConfig = { enabled: true, type: 'continuous' };
+                    } else if (groupSize > 1) {
+                        smoothConfig = {
+                            enabled: true,
+                            type: 'curvedCW',
+                            roundness: 0.15 + (groupIndex * 0.15)
+                        };
+                    }
+
+                    const edgeObj = {
+                        id: edgeId,
+                        from: me.from,
+                        to: me.to,
+                        label: `${probabilityPercent}% (${me.count})`,
+                        width: edgeWidth,
+                        color: edgeColor,
+                        dashes: (isSelfLoop || isBackedge) ? [5, 5] : false,
+                        title: edgeTitle
+                    };
+                    if (smoothConfig !== undefined) {
+                        edgeObj.smooth = smoothConfig;
+                    }
+                    
+                    updatedEdges.push(edgeObj);
+                });
+
+                // Add or update edges DataSet
+                updatedEdges.forEach(edge => {
+                    if (edges.get(edge.id)) {
+                        edges.update(edge);
+                    } else {
+                        edges.add(edge);
+                    }
+                });
+
+                // Remove edges that are no longer present
+                const currentEdgeIds = updatedEdges.map(e => e.id);
+                edges.getIds().forEach(id => {
+                    if (!currentEdgeIds.includes(id)) edges.remove(id);
+                });
+
+                // Check for termination
+                const isTerminated = telemetry.program_exited || telemetry.blocks.some(b => b.is_exit && b.id === telemetry.active_block);
+                if (isTerminated) {
+                    document.getElementById('status-container').style.background = 'rgba(59, 130, 246, 0.1)';
+                    document.getElementById('status-container').style.borderColor = 'rgba(59, 130, 246, 0.2)';
+                    document.getElementById('status-container').style.color = 'var(--accent-blue)';
+                    
+                    const dot = document.querySelector('.status-dot');
+                    dot.style.backgroundColor = 'var(--accent-blue)';
+                    dot.style.boxShadow = '0 0 8px var(--accent-blue)';
+                    dot.style.animation = 'none'; // Stop pulsing
+                    
+                    document.getElementById('status-text').innerText = "Program Completed (Static View)";
+                } else {
+                    document.getElementById('status-container').style.background = 'rgba(16, 185, 129, 0.1)';
+                    document.getElementById('status-container').style.borderColor = 'rgba(16, 185, 129, 0.2)';
+                    document.getElementById('status-container').style.color = 'var(--accent-green)';
+                    
+                    const dot = document.querySelector('.status-dot');
+                    dot.style.backgroundColor = 'var(--accent-green)';
+                    dot.style.boxShadow = '0 0 8px var(--accent-green)';
+                    dot.style.animation = 'pulse 1.5s infinite'; // Resume pulsing
+                    
+                    document.getElementById('status-text').innerText = "Live Monitoring";
+                }
+
+            } catch (err) {
+                // If telemetry.json isn't generated yet or program starts
+                document.getElementById('eta-val').innerText = "0 us";
+            }
+        }
+
+        // Event listeners for layout controls
+        document.getElementById('layout-select').addEventListener('change', (e) => {
+            const mode = e.target.value;
+            if (mode === 'hierarchical') {
+                currentOptions = hierarchicalOptions;
+            } else {
+                currentOptions = organicOptions;
+            }
+            network.setOptions(currentOptions);
+            startPhysicsStabilizationTimeout();
+        });
+
+        document.getElementById('physics-toggle').addEventListener('change', (e) => {
+            if (physicsTimeoutId) {
+                clearTimeout(physicsTimeoutId);
+                physicsTimeoutId = null;
+            }
+            network.setOptions({ physics: { enabled: e.target.checked } });
+        });
+
+        document.getElementById('stabilize-btn').addEventListener('click', () => {
+            startPhysicsStabilizationTimeout();
+        });
+
+        document.getElementById('pause-btn').addEventListener('click', (e) => {
+            isPollingPaused = !isPollingPaused;
+            if (isPollingPaused) {
+                e.target.innerText = "Resume Polling";
+                e.target.classList.remove('btn-secondary');
+                document.getElementById('status-text').innerText = "Telemetry Paused";
+                const dot = document.querySelector('.status-dot');
+                dot.style.backgroundColor = 'var(--text-secondary)';
+                dot.style.boxShadow = 'none';
+                dot.style.animation = 'none';
+            } else {
+                e.target.innerText = "Pause Polling";
+                e.target.classList.add('btn-secondary');
+                fetchTelemetry(); // Instant fetch
+            }
+        });
+
+        // Poll every 100ms for live updates
+        setInterval(fetchTelemetry, 100);
+        fetchTelemetry();
+    </script>
+</body>
+</html>
