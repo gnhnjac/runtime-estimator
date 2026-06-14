@@ -13,10 +13,36 @@
 #include <cstdint>
 #include <cstddef>
 
+#if defined(_WIN32) && !defined(__MINGW32__)
+#ifndef __clang__
+namespace stdext {
+    class exception {};
+}
+namespace std {
+    void (__cdecl* _Raise_handler)(class stdext::exception const &) = nullptr;
+    
+    struct locale {
+        struct id {
+            static int _Id_cnt;
+        };
+    };
+    int locale::id::_Id_cnt = 0;
+
+    template<typename T>
+    struct ctype {
+        static locale::id id;
+    };
+    template<> locale::id ctype<char>::id;
+}
+#else
 extern "C" {
     void* raise_handler_stub __asm__("?_Raise_handler@std@@3P6AXAEBVexception@stdext@@@ZEA") = nullptr;
     void* ctype_char_id_stub __asm__("?id@?$ctype@D@std@@2V0locale@2@A") = nullptr;
     int id_cnt_stub __asm__("?_Id_cnt@id@locale@std@@0HA") = 0;
+}
+#endif
+
+extern "C" {
 
     void* __stdcall __std_remove_1(void* _First, void* _Last, uint8_t _Val) noexcept {
         uint8_t* first = static_cast<uint8_t*>(_First);
@@ -75,6 +101,7 @@ extern "C" {
         return match ? match : last1;
     }
 }
+#endif
 
 using namespace llvm;
 
@@ -293,11 +320,32 @@ public:
                     uint32_t blockId = BlockIdCounter++;
                     
                     unsigned Line = 0;
-                    for (Instruction &I : BB) {
-                        const DebugLoc &DL = I.getDebugLoc();
-                        if (DL) {
-                            Line = DL.getLine();
-                            break;
+                    if (isExitBlock) {
+                        for (Instruction &I : BB) {
+                            if (isa<ReturnInst>(&I) && F.getName() == "main") {
+                                const DebugLoc &DL = I.getDebugLoc();
+                                if (DL) {
+                                    Line = DL.getLine();
+                                }
+                            }
+                            if (auto *Call = dyn_cast<CallBase>(&I)) {
+                                Function *Callee = Call->getCalledFunction();
+                                if (Callee && Callee->getName() == "exit") {
+                                    const DebugLoc &DL = I.getDebugLoc();
+                                    if (DL) {
+                                        Line = DL.getLine();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (Line == 0) {
+                        for (Instruction &I : BB) {
+                            const DebugLoc &DL = I.getDebugLoc();
+                            if (DL) {
+                                Line = DL.getLine();
+                                break;
+                            }
                         }
                     }
                     
@@ -348,14 +396,22 @@ public:
             }
         }
 
+
         // 3. Inject telemetry instrumentation
         llvm::errs() << "[EtaPass] Injecting telemetry instrumentation...\n";
         for (const auto &info : InstrumentedBlocks) {
             llvm::errs() << "  Instrumenting Block " << info.Id << " (" << info.Name << ", LoopHeader: " << info.IsLoopHeader << ")\n";
-            // Direct instrumentation for all targeted blocks (including loop headers)
-            Instruction *InsertPt = &*info.BB->getFirstNonPHIOrDbgOrLifetime();
-            IRBuilder<> BBBuilder(InsertPt);
-            BBBuilder.CreateCall(UpdateEtaFn, {ConstantInt::get(Int32Ty, info.Id)});
+            if (info.BB) {
+                llvm::errs() << "    Block contents:\n";
+                info.BB->print(llvm::errs());
+            } else {
+                llvm::errs() << "    BB is NULL!\n";
+            }
+            llvm::errs() << "    Getting insertion point...\n";
+            Instruction *InsertPt = info.BB->getTerminator();
+            llvm::errs() << "    Creating CallInst directly...\n";
+            CallInst *Call = CallInst::Create(UpdateEtaFn, {ConstantInt::get(Int32Ty, info.Id)}, "", InsertPt);
+            llvm::errs() << "    Telemetry call created successfully.\n";
         }
 
         // 4. Inject module startup constructor to register the CFG
@@ -369,6 +425,11 @@ public:
             );
             BasicBlock *InitBB = BasicBlock::Create(Ctx, "entry", InitFn);
             IRBuilder<> InitBuilder(InitBB);
+
+            // Register source file name
+            FunctionCallee RegisterSourceFileFn = M.getOrInsertFunction("register_source_file", VoidTy, Int8PtrTy);
+            Value *SourceFileVal = InitBuilder.CreateGlobalStringPtr(M.getSourceFileName());
+            InitBuilder.CreateCall(RegisterSourceFileFn, {SourceFileVal});
 
             // Register blocks
             for (const auto &info : InstrumentedBlocks) {
@@ -411,7 +472,7 @@ public:
 
 } // namespace
 
-extern "C" __declspec(dllexport) ::llvm::PassPluginLibraryInfo llvmGetPassPluginInfo() {
+extern "C" ::llvm::PassPluginLibraryInfo llvmGetPassPluginInfo() {
     return {
         LLVM_PLUGIN_API_VERSION,
         "EtaPass",

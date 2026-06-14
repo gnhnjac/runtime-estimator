@@ -14,7 +14,7 @@ def main():
         'LLVMTargetParser.lib', 'LLVMRemarks.lib', 'LLVMBitstreamReader.lib'
     ]
     
-    build_dir = 'build'
+    build_dir = sys.argv[2] if len(sys.argv) > 2 else 'build'
     if not os.path.exists(build_dir):
         os.makedirs(build_dir)
         

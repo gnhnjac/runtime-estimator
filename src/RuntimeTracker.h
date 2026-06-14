@@ -8,6 +8,12 @@ extern "C" {
 #endif
 
 /**
+ * Registers the main source file path being profiled.
+ * Called at startup by constructor functions injected by the LLVM pass.
+ */
+void register_source_file(const char* filepath);
+
+/**
  * Registers a basic block in the program's CFG.
  * Called at startup by constructor functions injected by the LLVM pass.
  */
@@ -24,6 +30,7 @@ void register_cfg_edge(uint32_t from_block, uint32_t to_block);
  * Called at startup to identify loops.
  */
 void mark_edge_as_backedge(uint32_t from_block, uint32_t to_block);
+
 
 
 /**

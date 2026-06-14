@@ -340,6 +340,187 @@
         .custom-btn.btn-secondary:hover {
             background: rgba(255, 255, 255, 0.1);
         }
+
+        /* Interactive Code Viewer Styles */
+        .code-func-panel {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+        }
+
+        .code-func-header {
+            background: rgba(30, 41, 59, 0.8);
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            cursor: pointer;
+            user-select: none;
+            transition: background 0.2s;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .code-func-header:hover {
+            background: rgba(51, 65, 85, 0.8);
+        }
+
+        .code-func-header .chevron {
+            font-size: 12px;
+            color: var(--text-secondary);
+            transition: transform 0.2s;
+        }
+
+        .code-func-header .func-name {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 15px;
+            font-weight: 600;
+            color: #f1f5f9;
+        }
+
+        .code-func-header .func-stats {
+            margin-left: auto;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .code-func-body {
+            position: relative;
+            background: #0b0f19;
+            padding: 15px 0;
+        }
+
+        .code-view-wrapper {
+            display: flex;
+            position: relative;
+        }
+
+        .arrow-gutter-svg {
+            width: 80px;
+            min-width: 80px;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .code-lines-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow-x: auto;
+        }
+
+        .code-line-row {
+            display: flex;
+            align-items: stretch;
+            min-height: 24px;
+            line-height: 24px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 13px;
+            color: #94a3b8;
+            padding: 0 10px;
+            border-left: 3px solid transparent;
+        }
+
+        .code-line-row:hover {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .code-line-row.block-normal {
+            background: rgba(148, 163, 184, 0.04);
+            border-left-color: rgba(148, 163, 184, 0.3);
+            color: #cbd5e1;
+        }
+
+        .code-line-row.block-loop-header {
+            background: rgba(59, 130, 246, 0.08);
+            border-left-color: #3b82f6;
+            color: #93c5fd;
+        }
+
+        .code-line-row.block-loop-active {
+            background: rgba(59, 130, 246, 0.18);
+            border-left-color: #3b82f6;
+            box-shadow: inset 0 0 10px rgba(59, 130, 246, 0.1);
+            color: #bfdbfe;
+        }
+
+        .code-line-row.block-exit {
+            background: rgba(239, 68, 68, 0.15);
+            border-left-color: #ef4444;
+            color: #fca5a5;
+        }
+
+        .line-num-gutter {
+            width: 50px;
+            min-width: 50px;
+            color: #475569;
+            user-select: none;
+            display: flex;
+            justify-content: space-between;
+            padding-right: 15px;
+            border-right: 1px solid rgba(148, 163, 184, 0.1);
+            margin-right: 15px;
+        }
+
+        .code-text-content {
+            flex: 1;
+            margin: 0;
+            white-space: pre;
+        }
+
+        .code-text-content pre {
+            margin: 0;
+            padding: 0;
+            background: transparent;
+            border: none;
+        }
+
+        .code-text-content code {
+            font-family: inherit;
+            color: inherit;
+        }
+
+        .line-badges-gutter {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding-left: 20px;
+        }
+
+        .code-badge {
+            font-size: 11px;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-weight: 500;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .code-badge-normal {
+            background: rgba(148, 163, 184, 0.15);
+            color: #94a3b8;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+        }
+
+        .code-badge-loop {
+            background: rgba(59, 130, 246, 0.15);
+            color: #60a5fa;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+
+        .code-badge-exit {
+            background: rgba(239, 68, 68, 0.15);
+            color: #f87171;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .code-badge-call {
+            background: rgba(139, 92, 246, 0.15);
+            color: #c084fc;
+            border: 1px solid rgba(139, 92, 246, 0.3);
+        }
     </style>
 </head>
 <body>
@@ -352,8 +533,25 @@
     </header>
 
     <div class="main-container">
-        <!-- Live Vis.js Canvas -->
-        <div id="network-container"></div>
+        <!-- Visualization Area (splits or toggles between graph and code) -->
+        <div id="vis-area" style="display: flex; flex: 1; height: 100%; flex-direction: row; overflow: hidden;">
+            <!-- Live Vis.js Canvas -->
+            <div id="network-container" style="flex: 1; height: 100%;"></div>
+            
+            <!-- Interactive Code Viewer -->
+            <div id="code-viewer-container" style="display: flex; flex: 1; height: 100%; flex-direction: column; background: #0f172a; border-left: 1px solid var(--border-color); overflow-y: auto; padding: 25px;">
+                <div class="panel-title" style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; border-left-color: var(--accent-green);">
+                    <span>Interactive Code Viewer</span>
+                    <span id="active-source-file" style="font-size: 13px; font-weight: normal; color: var(--text-secondary); font-family: 'JetBrains Mono';">No file loaded</span>
+                </div>
+                <!-- Collapsible functions container -->
+                <div id="functions-accordion" style="display: flex; flex-direction: column; gap: 15px;">
+                    <div style="color: var(--text-secondary); text-align: center; margin-top: 40px; font-family: 'Outfit';">
+                        Waiting for telemetry to load source code...
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <!-- Right Side Stats Panel -->
         <div class="sidebar">
@@ -394,6 +592,17 @@
                         <button id="pause-btn" class="custom-btn btn-secondary">
                             Pause Polling
                         </button>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <div class="panel-title">View Mode</div>
+                <div class="stat-card" style="gap: 15px; display: flex; flex-direction: column;">
+                    <div class="btn-row" style="display: flex; gap: 8px;">
+                        <button id="view-graph-btn" class="custom-btn btn-secondary" style="flex: 1;">Graph Only</button>
+                        <button id="view-split-btn" class="custom-btn" style="flex: 1;">Split View</button>
+                        <button id="view-code-btn" class="custom-btn btn-secondary" style="flex: 1;">Code Only</button>
                     </div>
                 </div>
             </div>
@@ -644,8 +853,13 @@
         let lastTotalVisits = 0;
         const collapsedFunctions = {};
         let lastTelemetryBlocks = [];
+        let telemetryData = null;
+        let currentSourceFilepath = "";
+        let sourceCodeText = "";
+        let parsedFunctions = {};
 
         function getFunctionName(blockName) {
+            if (!blockName) return "";
             const idx = blockName.indexOf(' (');
             if (idx !== -1) {
                 return blockName.substring(0, idx);
@@ -669,6 +883,7 @@
                 const response = await fetch('/telemetry.json?' + new Date().getTime());
                 if (!response.ok) throw new Error("File not ready");
                 const telemetry = await response.json();
+                telemetryData = telemetry;
 
                 // Check for new run or program change
                 const currentSignature = telemetry.blocks ? telemetry.blocks.map(b => `${b.id}:${b.name}`).join('|') : "";
@@ -1027,8 +1242,30 @@
                 }
 
             } catch (err) {
-                // If telemetry.json isn't generated yet or program starts
+                console.error("fetchTelemetry error:", err);
                 document.getElementById('eta-val').innerText = "0 us";
+                return;
+            }
+
+            // Update interactive source code viewer
+            if (telemetryData) {
+                const sourceFilepath = telemetryData.source_filepath || "";
+                if (sourceFilepath && sourceFilepath !== currentSourceFilepath) {
+                    currentSourceFilepath = sourceFilepath;
+                    document.getElementById('active-source-file').innerText = sourceFilepath.split('/').pop();
+                    try {
+                        const codeResp = await fetch('/' + sourceFilepath + '?' + new Date().getTime());
+                        if (codeResp.ok) {
+                            sourceCodeText = await codeResp.text();
+                            console.log("Loaded source file:", sourceFilepath);
+                        } else {
+                            document.getElementById('active-source-file').innerText = "File not found: " + sourceFilepath;
+                        }
+                    } catch (err) {
+                        console.error("Failed to fetch source code:", err);
+                    }
+                }
+                updateCodeViewer();
             }
         }
 
@@ -1072,6 +1309,452 @@
                 fetchTelemetry(); // Instant fetch
             }
         });
+
+        // View Mode click handlers
+        document.getElementById('view-graph-btn').addEventListener('click', () => {
+            document.getElementById('network-container').style.display = 'block';
+            document.getElementById('code-viewer-container').style.display = 'none';
+            setActiveViewButton('view-graph-btn');
+            network.setSize('100%', '100%');
+            network.redraw();
+        });
+        document.getElementById('view-split-btn').addEventListener('click', () => {
+            document.getElementById('network-container').style.display = 'block';
+            document.getElementById('code-viewer-container').style.display = 'flex';
+            setActiveViewButton('view-split-btn');
+            network.setSize('100%', '100%');
+            network.redraw();
+            redrawAllCodeArrows();
+        });
+        document.getElementById('view-code-btn').addEventListener('click', () => {
+            document.getElementById('network-container').style.display = 'none';
+            document.getElementById('code-viewer-container').style.display = 'flex';
+            setActiveViewButton('view-code-btn');
+        });
+
+        function setActiveViewButton(activeId) {
+            ['view-graph-btn', 'view-split-btn', 'view-code-btn'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (btn) {
+                    if (id === activeId) {
+                        btn.classList.remove('btn-secondary');
+                    } else {
+                        btn.classList.add('btn-secondary');
+                    }
+                }
+            });
+        }
+
+        // Code Viewer Logic
+        function extractFunctionsFromCode(codeText, functionNames) {
+            const lines = codeText.split('\n');
+            const functions = {};
+
+            functionNames.forEach(funcName => {
+                const functionBlocks = lastTelemetryBlocks.filter(b => getFunctionName(b.name) === funcName);
+                if (functionBlocks.length === 0) return;
+                
+                let entryLine = 1;
+                let minBlockId = Infinity;
+                functionBlocks.forEach(b => {
+                    if (b.id < minBlockId) {
+                        minBlockId = b.id;
+                        const match = b.name.match(/\[L:(\d+)\]/);
+                        if (match) entryLine = parseInt(match[1]);
+                    }
+                });
+
+                let startLine = -1;
+                const entryIdx = Math.min(lines.length - 1, entryLine - 1);
+                for (let i = entryIdx; i >= 0; i--) {
+                    const line = lines[i];
+                    const regex = new RegExp(`\\b${funcName}\\b\\s*\\(`);
+                    if (regex.test(line)) {
+                        startLine = i;
+                        break;
+                    }
+                }
+
+                if (startLine === -1) {
+                    for (let i = 0; i < lines.length; i++) {
+                        const line = lines[i];
+                        const regex = new RegExp(`\\b${funcName}\\b\\s*\\(`);
+                        if (regex.test(line)) {
+                            startLine = i;
+                            break;
+                        }
+                    }
+                }
+
+                if (startLine !== -1) {
+                    let braceCount = 0;
+                    let foundOpenBrace = false;
+                    let endLine = startLine;
+
+                    for (let i = startLine; i < lines.length; i++) {
+                        const line = lines[i];
+                        for (let j = 0; j < line.length; j++) {
+                            if (line[j] === '{') {
+                                braceCount++;
+                                foundOpenBrace = true;
+                            } else if (line[j] === '}') {
+                                braceCount--;
+                            }
+                        }
+                        if (foundOpenBrace && braceCount <= 0) {
+                            endLine = i;
+                            break;
+                        }
+                    }
+                    
+                    functions[funcName] = {
+                        startLine: startLine,
+                        endLine: endLine,
+                        lines: lines.slice(startLine, endLine + 1)
+                    };
+                }
+            });
+            return functions;
+        }
+
+        function getBlocksOnLine(funcName, lineNum) {
+            return lastTelemetryBlocks.filter(b => {
+                const bFunc = getFunctionName(b.name);
+                if (bFunc !== funcName) return false;
+                const match = b.name.match(/\[L:(\d+)\]/);
+                return match && parseInt(match[1]) === lineNum;
+            });
+        }
+
+        let lastBuiltBlocksSignature = "";
+
+        function updateCodeViewer() {
+            if (!sourceCodeText || lastTelemetryBlocks.length === 0) return;
+
+            const functionNames = [...new Set(lastTelemetryBlocks.map(b => getFunctionName(b.name)))];
+            const parsed = extractFunctionsFromCode(sourceCodeText, functionNames);
+            parsedFunctions = parsed;
+
+            const collapseSig = functionNames.map(name => `${name}:${collapsedFunctions[name] !== false}`).join('|');
+            const domSignature = `${currentSourceFilepath}|${lastBlocksSignature}|${collapseSig}`;
+
+            if (domSignature !== lastBuiltBlocksSignature) {
+                lastBuiltBlocksSignature = domSignature;
+                rebuildCodeViewerHtml(functionNames, parsed);
+            }
+
+            updateLiveTelemetryValues();
+        }
+
+        function toggleFunctionCollapse(funcName) {
+            collapsedFunctions[funcName] = !collapsedFunctions[funcName];
+            physicsDisabled = false;
+            fetchTelemetry();
+        }
+
+        function rebuildCodeViewerHtml(functionNames, parsed) {
+            const accordion = document.getElementById('functions-accordion');
+            let html = "";
+
+            const funcGroups = {};
+            lastTelemetryBlocks.forEach(b => {
+                const funcName = getFunctionName(b.name);
+                if (!funcGroups[funcName]) {
+                    funcGroups[funcName] = {
+                        isExit: false,
+                        blocks: []
+                    };
+                }
+                if (b.is_exit) funcGroups[funcName].isExit = true;
+                funcGroups[funcName].blocks.push(b);
+            });
+
+            functionNames.forEach(funcName => {
+                const group = funcGroups[funcName] || { isExit: false, blocks: [] };
+                const funcInfo = parsed[funcName];
+                if (!funcInfo) return;
+
+                const collapsed = collapsedFunctions[funcName] !== false;
+
+                let headerClass = "code-func-header";
+                if (group.isExit) {
+                    headerClass += " header-exit";
+                }
+                
+                html += `
+                <div class="code-func-panel" id="func-container-${funcName}">
+                    <div class="${headerClass}" onclick="toggleFunctionCollapse('${funcName}')">
+                        <span class="chevron" id="chevron-${funcName}">${collapsed ? '▶' : '▼'}</span>
+                        <span class="func-name">${funcName}</span>
+                        <span class="func-stats" id="func-stats-${funcName}">Visits: 0 | Avg Weight: 0 c</span>
+                    </div>
+                    <div class="code-func-body" style="display: ${collapsed ? 'none' : 'block'};">
+                `;
+
+                if (!collapsed) {
+                    html += `
+                        <div class="code-view-wrapper">
+                            <svg class="arrow-gutter-svg"></svg>
+                            <div class="code-lines-container">
+                    `;
+
+                    funcInfo.lines.forEach((lineText, idx) => {
+                        const lineNum = funcInfo.startLine + idx + 1;
+                        const blocksOnLine = getBlocksOnLine(funcName, lineNum);
+                        
+                        let lineClass = "code-line-row";
+                        if (blocksOnLine.length > 0) {
+                            lineClass += " block-normal";
+                        }
+                        
+                        let badgesHtml = `<span class="badges-inner-container" id="line-badges-${funcName}-${lineNum}"></span>`;
+
+                        const escapedText = lineText
+                            .replace(/&/g, "&amp;")
+                            .replace(/</g, "&lt;")
+                            .replace(/>/g, "&gt;")
+                            .replace(/"/g, "&quot;")
+                            .replace(/'/g, "&#039;");
+
+                        html += `
+                            <div class="${lineClass}" data-line="${lineNum}" id="line-${funcName}-${lineNum}">
+                                <div class="line-num-gutter">
+                                    <span class="line-num-val">${lineNum}</span>
+                                </div>
+                                <div class="code-text-content"><pre><code>${escapedText}</code></pre></div>
+                                <div class="line-badges-gutter">${badgesHtml}</div>
+                            </div>
+                        `;
+                    });
+
+                    html += `
+                            </div>
+                        </div>
+                    `;
+                }
+
+                html += `
+                    </div>
+                </div>
+                `;
+            });
+
+            accordion.innerHTML = html;
+
+            redrawAllCodeArrows();
+        }
+
+        function updateLiveTelemetryValues() {
+            if (lastTelemetryBlocks.length === 0) return;
+
+            const funcStats = {};
+            lastTelemetryBlocks.forEach(b => {
+                const funcName = getFunctionName(b.name);
+                if (!funcStats[funcName]) {
+                    funcStats[funcName] = { visits: 0, weight: 0.0 };
+                }
+                funcStats[funcName].visits += b.visits;
+                funcStats[funcName].weight += b.weight;
+            });
+
+            Object.keys(funcStats).forEach(funcName => {
+                const statsEl = document.getElementById(`func-stats-${funcName}`);
+                if (statsEl) {
+                    const stats = funcStats[funcName];
+                    statsEl.innerText = `Visits: ${stats.visits.toLocaleString()} | Avg Weight: ${Math.round(stats.weight).toLocaleString()} c`;
+                }
+            });
+
+            Object.keys(parsedFunctions).forEach(funcName => {
+                const funcInfo = parsedFunctions[funcName];
+                if (!funcInfo) return;
+                if (collapsedFunctions[funcName] === false) {
+                    funcInfo.lines.forEach((lineText, idx) => {
+                        const lineNum = funcInfo.startLine + idx + 1;
+                        const blocksOnLine = getBlocksOnLine(funcName, lineNum);
+                        const rowEl = document.getElementById(`line-${funcName}-${lineNum}`);
+                        const badgesContainer = document.getElementById(`line-badges-${funcName}-${lineNum}`);
+                        
+                        if (rowEl && badgesContainer) {
+                            let badgesHtml = "";
+                            let hasExit = false;
+                            let hasLoopHeader = false;
+                            let hasLoopActive = false;
+
+                            blocksOnLine.forEach(b => {
+                                if (b.is_exit) hasExit = true;
+                                if (b.is_loop_header) hasLoopHeader = true;
+                                if (b.is_loop_active) hasLoopActive = true;
+
+                                let badgeClass = "code-badge-normal";
+                                let badgeLabel = `B${b.id}`;
+                                
+                                if (b.is_exit) {
+                                    badgeClass = "code-badge-exit";
+                                    badgeLabel += ` [Exit]`;
+                                } else if (b.is_loop_header) {
+                                    badgeClass = "code-badge-loop";
+                                    if (b.is_loop_active) {
+                                        badgeLabel += ` [Loop Iter: ${b.current_loop_iterations.toLocaleString()}]`;
+                                    } else {
+                                        badgeLabel += ` [Loop Avg: ${b.avg_loop_iterations.toFixed(1)}]`;
+                                    }
+                                }
+                                
+                                badgesHtml += `<span class="code-badge ${badgeClass}" title="Visits: ${b.visits}\nAvg Weight: ${b.weight.toFixed(1)} cycles">${badgeLabel} (${b.visits.toLocaleString()} visits, ${Math.round(b.weight).toLocaleString()} c)</span>`;
+                            });
+
+                            const blockIdsOnLine = blocksOnLine.map(b => b.id);
+                            if (telemetryData && telemetryData.edges) {
+                                telemetryData.edges.forEach(e => {
+                                    if (blockIdsOnLine.includes(e.from)) {
+                                        const destBlock = lastTelemetryBlocks.find(b => b.id === e.to);
+                                        if (destBlock) {
+                                            const destFunc = getFunctionName(destBlock.name);
+                                            if (destFunc !== funcName && e.count > 0) {
+                                                badgesHtml += `<span class="code-badge code-badge-call" title="Transition probability: ${(e.prob*100).toFixed(1)}%">➔ Call ${destFunc} (${e.count.toLocaleString()} calls)</span>`;
+                                            }
+                                        }
+                                    }
+                                });
+                            }
+
+                            badgesContainer.innerHTML = badgesHtml;
+
+                            rowEl.className = "code-line-row";
+                            if (hasExit) {
+                                rowEl.classList.add("block-exit");
+                            } else if (hasLoopActive) {
+                                rowEl.classList.add("block-loop-active");
+                            } else if (hasLoopHeader) {
+                                rowEl.classList.add("block-loop-header");
+                            } else if (blocksOnLine.length > 0) {
+                                rowEl.classList.add("block-normal");
+                            }
+                        }
+                    });
+                }
+            });
+
+            redrawAllCodeArrows();
+        }
+
+        function drawFunctionArrows(funcName, funcInfo) {
+            if (!funcInfo) return;
+            const wrapper = document.querySelector(`#func-container-${funcName} .code-view-wrapper`);
+            if (!wrapper) return;
+            const svg = wrapper.querySelector('.arrow-gutter-svg');
+            if (!svg) return;
+            
+            svg.innerHTML = `
+                <defs>
+                    <marker id="arrow-${funcName}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#60a5fa"/>
+                    </marker>
+                    <marker id="arrow-backedge-${funcName}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#c084fc"/>
+                    </marker>
+                </defs>
+            `;
+
+            const codeLinesContainer = wrapper.querySelector('.code-lines-container');
+            svg.style.height = codeLinesContainer.offsetHeight + 'px';
+
+            const functionBlocks = lastTelemetryBlocks.filter(b => getFunctionName(b.name) === funcName);
+            const blockIds = functionBlocks.map(b => b.id);
+
+            const localEdges = [];
+            if (telemetryData && telemetryData.edges) {
+                telemetryData.edges.forEach(e => {
+                    if (blockIds.includes(e.from) && blockIds.includes(e.to)) {
+                        localEdges.push(e);
+                    }
+                });
+            }
+
+            function getYOfBlock(blockId) {
+                const block = functionBlocks.find(b => b.id === blockId);
+                if (!block) return null;
+                const match = block.name.match(/\[L:(\d+)\]/);
+                if (!match) return null;
+                const lineNum = parseInt(match[1]);
+                const lineRow = wrapper.querySelector(`[data-line="${lineNum}"]`);
+                if (!lineRow) return null;
+                return lineRow.offsetTop + lineRow.offsetHeight / 2;
+            }
+
+            const linePairs = {};
+            localEdges.forEach(e => {
+                const y1 = getYOfBlock(e.from);
+                const y2 = getYOfBlock(e.to);
+                if (y1 === null || y2 === null) return;
+                
+                const pairKey = y1 < y2 ? `${y1}_${y2}` : `${y2}_${y1}`;
+                if (!linePairs[pairKey]) {
+                    linePairs[pairKey] = [];
+                }
+                linePairs[pairKey].push({ edge: e, y1, y2 });
+            });
+
+            Object.values(linePairs).forEach(group => {
+                group.forEach((item, index) => {
+                    const { edge, y1, y2 } = item;
+                    const isBackedge = edge.is_backedge === 1 || edge.is_backedge === true;
+                    
+                    const dist = Math.abs(y2 - y1);
+                    const curveWidth = Math.min(65, 15 + dist * 0.15 + (index * 12));
+                    const ctrlX = 80 - curveWidth;
+                    
+                    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                    let pathD;
+                    if (y1 === y2) {
+                        pathD = `M 80 ${y1 - 3} C ${80 - 20} ${y1 - 15}, ${80 - 20} ${y1 + 15}, 80 ${y1 + 3}`;
+                    } else {
+                        pathD = `M 80 ${y1} C ${ctrlX} ${y1}, ${ctrlX} ${y2}, 80 ${y2}`;
+                    }
+                    
+                    path.setAttribute("d", pathD);
+                    path.setAttribute("fill", "none");
+                    
+                    let strokeColor = "#60a5fa";
+                    if (isBackedge) {
+                        strokeColor = "#a78bfa";
+                        path.setAttribute("stroke-dasharray", "4,4");
+                    } else if (edge.prob < 0.3) {
+                        strokeColor = "#475569";
+                    } else if (edge.prob < 0.7) {
+                        strokeColor = "#94a3b8";
+                    }
+                    
+                    path.setAttribute("stroke", strokeColor);
+                    
+                    const strokeWidth = 1 + (edge.prob || 0) * 4;
+                    path.setAttribute("stroke-width", strokeWidth);
+                    
+                    if (isBackedge) {
+                        path.setAttribute("marker-end", `url(#arrow-backedge-${funcName})`);
+                    } else {
+                        path.setAttribute("marker-end", `url(#arrow-${funcName})`);
+                    }
+                    
+                    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+                    title.textContent = `Transition: Block ${edge.from} -> Block ${edge.to}\nCount: ${edge.count}\nProbability: ${(edge.prob * 100).toFixed(1)}%`;
+                    path.appendChild(title);
+                    
+                    svg.appendChild(path);
+                });
+            });
+        }
+
+        function redrawAllCodeArrows() {
+            if (!sourceCodeText || lastTelemetryBlocks.length === 0) return;
+            const functionNames = [...new Set(lastTelemetryBlocks.map(b => getFunctionName(b.name)))];
+            functionNames.forEach(funcName => {
+                if (collapsedFunctions[funcName] === false) {
+                    drawFunctionArrows(funcName, parsedFunctions[funcName]);
+                }
+            });
+        }
 
         // Poll every 100ms for live updates
         setInterval(fetchTelemetry, 100);

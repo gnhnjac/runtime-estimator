@@ -1,8 +1,18 @@
 #include "RuntimeTracker.h"
 #include <stdio.h>
 #include <stdlib.h>
+
+#ifdef _WIN32
 #include <intrin.h>
 #include <windows.h>
+#else
+#include <pthread.h>
+#include <unistd.h>
+#include <time.h>
+#if defined(__x86_64__) || defined(__i386__)
+#include <x86intrin.h>
+#endif
+#endif
 
 #define MAX_BLOCKS 8192
 #define MAX_EDGES 16384
@@ -45,26 +55,69 @@ static uint32_t num_edges = 0;
 static uint32_t active_loops[MAX_BLOCKS];
 static uint32_t num_active_loops = 0;
 
+static char source_file_path[512] = "";
+
 static uint32_t current_block_id = 0xFFFFFFFF;
-static ULONGLONG last_print_ms = 0;
+static uint64_t last_print_ms = 0;
 static double latest_eta_cycles = 0.0;
 static double last_printed_eta = -1.0;
 
-// Thread safety and background logging
+// Portable timing, locks and threads abstraction
+#ifdef _WIN32
 static CRITICAL_SECTION telemetry_lock;
 static HANDLE telemetry_thread_handle = NULL;
+#define LOCK_INIT()   InitializeCriticalSection(&telemetry_lock)
+#define LOCK_ENTER()  EnterCriticalSection(&telemetry_lock)
+#define LOCK_LEAVE()  LeaveCriticalSection(&telemetry_lock)
+#define LOCK_DELETE() DeleteCriticalSection(&telemetry_lock)
+#else
+static pthread_mutex_t telemetry_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t telemetry_thread_handle;
+#define LOCK_INIT()   /* Static initializer used */
+#define LOCK_ENTER()  pthread_mutex_lock(&telemetry_lock)
+#define LOCK_LEAVE()  pthread_mutex_unlock(&telemetry_lock)
+#define LOCK_DELETE() pthread_mutex_destroy(&telemetry_lock)
+
+static inline uint64_t __rdtsc(void) {
+#if defined(__x86_64__) || defined(__i386__)
+    unsigned int lo, hi;
+    __asm__ __volatile__ ("rdtsc" : "=a" (lo), "=d" (hi));
+    return ((uint64_t)hi << 32) | lo;
+#elif defined(__aarch64__)
+    uint64_t val;
+    __asm__ __volatile__("mrs %0, cntvct_el0" : "=r" (val));
+    return val;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
+#endif
+}
+#endif
+
 static int program_exited = 0;
 
+static uint64_t get_milliseconds(void) {
+#ifdef _WIN32
+    return GetTickCount64();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+#endif
+}
+
 void write_telemetry_json(void) {
-    EnterCriticalSection(&telemetry_lock);
+    LOCK_ENTER();
     
     FILE* f = fopen("telemetry.json.tmp", "w");
     if (!f) {
-        LeaveCriticalSection(&telemetry_lock);
+        LOCK_LEAVE();
         return;
     }
     
     fprintf(f, "{\n");
+    fprintf(f, "  \"source_filepath\": \"%s\",\n", source_file_path);
     fprintf(f, "  \"active_block\": %u,\n", current_block_id);
     fprintf(f, "  \"current_eta\": %.1f,\n", latest_eta_cycles);
     fprintf(f, "  \"program_exited\": %s,\n", program_exited ? "true" : "false");
@@ -105,11 +158,16 @@ void write_telemetry_json(void) {
     fclose(f);
     
     // Atomically replace telemetry.json
+#ifdef _WIN32
     MoveFileExA("telemetry.json.tmp", "telemetry.json", MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+#else
+    rename("telemetry.json.tmp", "telemetry.json");
+#endif
     
-    LeaveCriticalSection(&telemetry_lock);
+    LOCK_LEAVE();
 }
 
+#ifdef _WIN32
 DWORD WINAPI telemetry_thread_func(LPVOID lpParam) {
     while (!program_exited) {
         Sleep(100); // Write updates every 100ms
@@ -117,21 +175,58 @@ DWORD WINAPI telemetry_thread_func(LPVOID lpParam) {
     }
     return 0;
 }
+#else
+void* telemetry_thread_func(void* arg) {
+    while (!program_exited) {
+        usleep(100000); // Write updates every 100ms
+        write_telemetry_json();
+    }
+    return NULL;
+}
+#endif
 
-void register_block(uint32_t block_id, const char* name, int is_exit, int is_loop_header, uint32_t static_trip_count) {
-    static int initialized = 0;
-    if (!initialized) {
-        InitializeCriticalSection(&telemetry_lock);
+static int tracker_initialized = 0;
+
+static void ensure_initialized(void) {
+    if (!tracker_initialized) {
+        LOCK_INIT();
         atexit(print_runtime_summary);
         
         // Launch background logger thread
+#ifdef _WIN32
         telemetry_thread_handle = CreateThread(NULL, 0, telemetry_thread_func, NULL, 0, NULL);
-        initialized = 1;
+#else
+        pthread_create(&telemetry_thread_handle, NULL, telemetry_thread_func, NULL);
+#endif
+        tracker_initialized = 1;
     }
+}
+
+void register_source_file(const char* filepath) {
+    ensure_initialized();
+    LOCK_ENTER();
+    if (filepath) {
+        size_t len = 0;
+        while (filepath[len] && len < sizeof(source_file_path) - 1) {
+            char c = filepath[len];
+            if (c == '\\') {
+                source_file_path[len] = '/';
+            } else {
+                source_file_path[len] = c;
+            }
+            len++;
+        }
+        source_file_path[len] = '\0';
+    }
+    LOCK_LEAVE();
+}
+
+void register_block(uint32_t block_id, const char* name, int is_exit, int is_loop_header, uint32_t static_trip_count) {
+    ensure_initialized();
 
     if (block_id >= MAX_BLOCKS) return;
     
-    EnterCriticalSection(&telemetry_lock);
+    LOCK_ENTER();
     
     blocks[block_id].id = block_id;
     blocks[block_id].name = name;
@@ -153,7 +248,7 @@ void register_block(uint32_t block_id, const char* name, int is_exit, int is_loo
         num_blocks = block_id + 1;
     }
     
-    LeaveCriticalSection(&telemetry_lock);
+    LOCK_LEAVE();
 }
 
 static void register_cfg_edge_internal(uint32_t from_block, uint32_t to_block) {
@@ -183,21 +278,23 @@ static void register_cfg_edge_internal(uint32_t from_block, uint32_t to_block) {
 }
 
 void register_cfg_edge(uint32_t from_block, uint32_t to_block) {
-    EnterCriticalSection(&telemetry_lock);
+    LOCK_ENTER();
     register_cfg_edge_internal(from_block, to_block);
-    LeaveCriticalSection(&telemetry_lock);
+    LOCK_LEAVE();
 }
 
 void mark_edge_as_backedge(uint32_t from_block, uint32_t to_block) {
-    EnterCriticalSection(&telemetry_lock);
+    LOCK_ENTER();
     for (uint32_t i = 0; i < num_edges; i++) {
         if (edges[i].from_block == from_block && edges[i].to_block == to_block) {
             edges[i].is_backedge = 1;
             break;
         }
     }
-    LeaveCriticalSection(&telemetry_lock);
+    LOCK_LEAVE();
 }
+
+
 
 static void initialize_probabilities(void) {
     static int initialized = 0;
@@ -391,7 +488,7 @@ void update_runtime_eta(uint32_t block_id) {
     
     if (block_id >= MAX_BLOCKS) return;
     
-    EnterCriticalSection(&telemetry_lock);
+    LOCK_ENTER();
     
     initialize_probabilities();
     
@@ -532,11 +629,11 @@ void update_runtime_eta(uint32_t block_id) {
     double eta_cycles = compute_expected_eta(block_id, 1.0, visited_in_path);
     latest_eta_cycles = eta_cycles;
     
-    LeaveCriticalSection(&telemetry_lock);
+    LOCK_LEAVE();
     
     // 3. Rate-limited logging (outside of lock to minimize hold time)
-    ULONGLONG now_ms = GetTickCount64();
-    double diff_percent = last_printed_eta < 0.0 ? 1.0 : (double)abs((long long)(eta_cycles - last_printed_eta)) / last_printed_eta;
+    uint64_t now_ms = get_milliseconds();
+    double diff_percent = last_printed_eta < 0.0 ? 1.0 : (double)llabs((long long)(eta_cycles - last_printed_eta)) / last_printed_eta;
     if ((diff_percent > 0.10 && now_ms - last_print_ms >= 100) || (now_ms - last_print_ms >= 1000)) {
         double us = eta_cycles / 2500.0;
         fprintf(stderr, "[ETA] Block %u (%s) -> Expected ETA: %.0f cycles (~%.2f us)\n", 
@@ -547,24 +644,24 @@ void update_runtime_eta(uint32_t block_id) {
     
     // 4. Mark entry into the new block AFTER all computations and logging are finished.
     // This completely excludes telemetry/IO overhead from the next block's duration measurement.
-    EnterCriticalSection(&telemetry_lock);
+    LOCK_ENTER();
     Block* curr = &blocks[block_id];
     curr->last_entry_time = __rdtsc();
     current_block_id = block_id;
-    LeaveCriticalSection(&telemetry_lock);
+    LOCK_LEAVE();
 }
 
 uint64_t get_remaining_eta(void) {
     uint64_t val;
-    EnterCriticalSection(&telemetry_lock);
+    LOCK_ENTER();
     val = (uint64_t)latest_eta_cycles;
-    LeaveCriticalSection(&telemetry_lock);
+    LOCK_LEAVE();
     return val;
 }
 
 void print_runtime_summary(void) {
     uint64_t now = __rdtsc();
-    EnterCriticalSection(&telemetry_lock);
+    LOCK_ENTER();
     
     // Finalize any loops that were still active when program terminated
     for (uint32_t i = 0; i < num_active_loops; i++) {
@@ -584,15 +681,19 @@ void print_runtime_summary(void) {
     }
     num_active_loops = 0;
     
-    LeaveCriticalSection(&telemetry_lock);
+    LOCK_LEAVE();
 
     // 1. Terminate logging thread
     program_exited = 1;
+#ifdef _WIN32
     if (telemetry_thread_handle) {
         WaitForSingleObject(telemetry_thread_handle, INFINITE);
         CloseHandle(telemetry_thread_handle);
         telemetry_thread_handle = NULL;
     }
+#else
+    pthread_join(telemetry_thread_handle, NULL);
+#endif
     
     // 2. Write final telemetry snapshot
     write_telemetry_json();
@@ -621,5 +722,5 @@ void print_runtime_summary(void) {
     }
     fprintf(stderr, "========================================\n\n");
     
-    DeleteCriticalSection(&telemetry_lock);
+    LOCK_DELETE();
 }
